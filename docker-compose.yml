@@ -1,0 +1,47 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-steav_ai_root_pass}
+      MYSQL_DATABASE: ${DB_NAME:-story_hub}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    environment:
+      PORT: 5000
+      NODE_ENV: production
+      CLIENT_URL: ${CLIENT_URL:-*}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-steav_ai_root_pass}
+      DB_NAME: ${DB_NAME:-story_hub}
+      JWT_SECRET: ${JWT_SECRET:-change_this_to_a_secure_random_string}
+      JWT_EXPIRES_IN: 7d
+      STORAGE_DRIVER: local
+      UPLOAD_DIR: uploads
+      MAX_THUMBNAIL_MB: 20
+      MAX_VIDEO_MB: 2048
+      ADMIN_NAME: STEAV_AI Admin
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@storyhub.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
+    volumes:
+      - uploads_data:/app/server/uploads
+
+volumes:
+  mysql_data:
+  uploads_data:
