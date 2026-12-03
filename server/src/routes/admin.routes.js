@@ -24,6 +24,16 @@ const parseBoolean = (val, fallback = false) => {
   return fallback;
 };
 
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .refine(
+    (val) => !val || /^https?:\/\/.+/i.test(val),
+    'URL must start with http:// or https://'
+  );
+
 const storySchema = z.object({
   title: z.string().trim().min(1, 'Story title is required').max(255),
   description: z.string().trim().min(5, 'Description must be at least 5 characters').max(5000),
@@ -32,6 +42,7 @@ const storySchema = z.object({
   status: z.enum(['published', 'draft']).default('published'),
   isFeatured: z.any().optional(),
   releaseDate: z.string().trim().optional().nullable(),
+  thumbnailUrl: optionalHttpUrl,
 });
 
 const episodeSchema = z.object({
@@ -41,6 +52,8 @@ const episodeSchema = z.object({
   description: z.string().trim().max(4000).optional().default(''),
   durationSeconds: z.coerce.number().int().min(0).default(0),
   status: z.enum(['published', 'draft']).default('published'),
+  videoUrl: optionalHttpUrl,
+  thumbnailUrl: optionalHttpUrl,
 });
 
 const categorySchema = z.object({
@@ -204,8 +217,8 @@ router.post(
   asyncHandler(async (req, res) => {
     try {
       const data = storySchema.parse(req.body);
-      if (!req.file) {
-        throw new AppError('A story thumbnail image is required.', 400);
+      if (!req.file && !data.thumbnailUrl) {
+        throw new AppError('Please upload a story thumbnail image or paste an image URL.', 400);
       }
 
       const category = await queryOne('SELECT id FROM categories WHERE id = ? LIMIT 1', [
@@ -215,7 +228,9 @@ router.post(
         throw new AppError('Selected category does not exist.', 400);
       }
 
-      const savedThumb = await storage.saveThumbnail(req.file);
+      const finalThumbUrl = req.file
+        ? (await storage.saveThumbnail(req.file)).url
+        : data.thumbnailUrl;
       const slug = await generateUniqueSlug('stories', data.title);
       const isFeatured = parseBoolean(data.isFeatured, false) ? 1 : 0;
       const releaseDate = data.releaseDate || new Date().toISOString().slice(0, 10);
@@ -228,8 +243,8 @@ router.post(
           data.title,
           slug,
           data.description,
-          savedThumb.url,
-          savedThumb.url,
+          finalThumbUrl,
+          finalThumbUrl,
           data.categoryId,
           data.storyType,
           data.status,
@@ -278,6 +293,9 @@ router.put(
         const savedThumb = await storage.saveThumbnail(req.file);
         thumbnailUrl = savedThumb.url;
         backdropUrl = savedThumb.url;
+      } else if (data.thumbnailUrl) {
+        thumbnailUrl = data.thumbnailUrl;
+        backdropUrl = data.thumbnailUrl;
       }
 
       const slug =
@@ -477,8 +495,8 @@ router.post(
       const videoFile = req.files?.video?.[0];
       const thumbFile = req.files?.thumbnail?.[0];
 
-      if (!videoFile) {
-        throw new AppError('Please upload a video file for this episode.', 400);
+      if (!videoFile && !data.videoUrl) {
+        throw new AppError('Please upload a video file or paste a direct video URL.', 400);
       }
 
       if (thumbFile && thumbFile.size > env.storage.maxThumbnailBytes) {
@@ -504,8 +522,10 @@ router.post(
         );
       }
 
-      const savedVideo = await storage.saveVideo(videoFile);
-      let savedThumbUrl = null;
+      const finalVideoUrl = videoFile
+        ? (await storage.saveVideo(videoFile)).url
+        : data.videoUrl;
+      let savedThumbUrl = data.thumbnailUrl || null;
       if (thumbFile) {
         const savedThumb = await storage.saveThumbnail(thumbFile);
         savedThumbUrl = savedThumb.url;
@@ -520,7 +540,7 @@ router.post(
           data.episodeNumber,
           data.title,
           data.description || '',
-          savedVideo.url,
+          finalVideoUrl,
           savedThumbUrl,
           data.durationSeconds,
           data.status,
@@ -580,11 +600,15 @@ router.put(
       if (videoFile) {
         const savedVideo = await storage.saveVideo(videoFile);
         videoUrl = savedVideo.url;
+      } else if (data.videoUrl) {
+        videoUrl = data.videoUrl;
       }
 
       if (thumbFile) {
         const savedThumb = await storage.saveThumbnail(thumbFile);
         thumbnailUrl = savedThumb.url;
+      } else if (data.thumbnailUrl) {
+        thumbnailUrl = data.thumbnailUrl;
       }
 
       await query(

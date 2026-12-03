@@ -34,7 +34,9 @@ export function AdminEpisodes() {
     status: 'published',
   });
   const [videoFile, setVideoFile] = useState(null);
+  const [videoUrlInput, setVideoUrlInput] = useState('');
   const [thumbFile, setThumbFile] = useState(null);
+  const [thumbUrlInput, setThumbUrlInput] = useState('');
   const [uploadProgress, setUploadProgress] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -93,7 +95,9 @@ export function AdminEpisodes() {
       status: 'published',
     });
     setVideoFile(null);
+    setVideoUrlInput('');
     setThumbFile(null);
+    setThumbUrlInput('');
     setUploadProgress(null);
     setModalOpen(true);
   }, [storyFilter, stories, computeNextEpisodeNumber]);
@@ -118,7 +122,9 @@ export function AdminEpisodes() {
       status: ep.status || 'published',
     });
     setVideoFile(null);
+    setVideoUrlInput('');
     setThumbFile(null);
+    setThumbUrlInput('');
     setUploadProgress(null);
     setModalOpen(true);
   };
@@ -129,7 +135,8 @@ export function AdminEpisodes() {
     if (!form.title.trim()) return toast.error('Episode title is required.');
     if (!form.episodeNumber || Number(form.episodeNumber) < 1)
       return toast.error('Episode number must be at least 1.');
-    if (!editingEpisode && !videoFile) return toast.error('Please upload a video file.');
+    if (!editingEpisode && !videoFile && !videoUrlInput.trim())
+      return toast.error('Please upload a video file or paste a video URL.');
 
     const fd = new FormData();
     fd.append('storyId', form.storyId);
@@ -139,7 +146,9 @@ export function AdminEpisodes() {
     fd.append('durationSeconds', String(Math.max(0, Number(form.durationSeconds) || 0)));
     fd.append('status', form.status);
     if (videoFile) fd.append('video', videoFile);
+    else if (videoUrlInput.trim()) fd.append('videoUrl', videoUrlInput.trim());
     if (thumbFile) fd.append('thumbnail', thumbFile);
+    else if (thumbUrlInput.trim()) fd.append('thumbnailUrl', thumbUrlInput.trim());
 
     setSaving(true);
     setUploadProgress(videoFile || thumbFile ? 0 : null);
@@ -487,28 +496,53 @@ export function AdminEpisodes() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <DropzoneUpload
-              type="video"
-              label="Episode Video"
-              file={videoFile}
-              existingUrl={editingEpisode?.video_url || ''}
-              uploadProgress={uploadProgress}
-              onFileSelect={setVideoFile}
-              onClear={() => setVideoFile(null)}
-              onDurationDetected={(sec) =>
-                setForm((f) => ({ ...f, durationSeconds: sec }))
-              }
-            />
+            <div className="space-y-2">
+              <DropzoneUpload
+                type="video"
+                label="Episode Video"
+                file={videoFile}
+                existingUrl={editingEpisode?.video_url || videoUrlInput}
+                uploadProgress={uploadProgress}
+                onFileSelect={setVideoFile}
+                onClear={() => setVideoFile(null)}
+                onDurationDetected={(sec) =>
+                  setForm((f) => ({ ...f, durationSeconds: sec }))
+                }
+              />
+              {!videoFile && (
+                <input
+                  type="url"
+                  value={videoUrlInput}
+                  onChange={(e) => setVideoUrlInput(e.target.value)}
+                  placeholder="Or paste direct video URL (https://.../ep.mp4)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              )}
+            </div>
 
-            <DropzoneUpload
-              type="image"
-              label="Episode Thumbnail (Optional)"
-              file={thumbFile}
-              existingUrl={editingEpisode?.has_custom_thumbnail ? editingEpisode.thumbnail_url : ''}
-              uploadProgress={null}
-              onFileSelect={setThumbFile}
-              onClear={() => setThumbFile(null)}
-            />
+            <div className="space-y-2">
+              <DropzoneUpload
+                type="image"
+                label="Episode Thumbnail (Optional)"
+                file={thumbFile}
+                existingUrl={
+                  (editingEpisode?.has_custom_thumbnail ? editingEpisode.thumbnail_url : '') ||
+                  thumbUrlInput
+                }
+                uploadProgress={null}
+                onFileSelect={setThumbFile}
+                onClear={() => setThumbFile(null)}
+              />
+              {!thumbFile && (
+                <input
+                  type="url"
+                  value={thumbUrlInput}
+                  onChange={(e) => setThumbUrlInput(e.target.value)}
+                  placeholder="Or paste thumbnail URL (https://...)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">

@@ -37,7 +37,9 @@ export function AdminStories() {
   const [editingStory, setEditingStory] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [thumbFile, setThumbFile] = useState(null);
+  const [thumbUrlInput, setThumbUrlInput] = useState('');
   const [videoFile, setVideoFile] = useState(null);
+  const [videoUrlInput, setVideoUrlInput] = useState('');
   const [videoDuration, setVideoDuration] = useState(0);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [videoUploadProgress, setVideoUploadProgress] = useState(null);
@@ -80,7 +82,9 @@ export function AdminStories() {
       categoryId: categories[0]?.id ? String(categories[0].id) : '',
     });
     setThumbFile(null);
+    setThumbUrlInput('');
     setVideoFile(null);
+    setVideoUrlInput('');
     setVideoDuration(0);
     setUploadProgress(null);
     setVideoUploadProgress(null);
@@ -108,7 +112,9 @@ export function AdminStories() {
       releaseDate: story.release_date ? String(story.release_date).slice(0, 10) : '',
     });
     setThumbFile(null);
+    setThumbUrlInput('');
     setVideoFile(null);
+    setVideoUrlInput('');
     setVideoDuration(0);
     setUploadProgress(null);
     setVideoUploadProgress(null);
@@ -121,7 +127,8 @@ export function AdminStories() {
     if (form.description.trim().length < 5)
       return toast.error('Please enter a description (at least 5 characters).');
     if (!form.categoryId) return toast.error('Please select a category.');
-    if (!editingStory && !thumbFile) return toast.error('Please upload a thumbnail image.');
+    if (!editingStory && !thumbFile && !thumbUrlInput.trim())
+      return toast.error('Please upload a thumbnail image or paste an image URL.');
 
     const fd = new FormData();
     fd.append('title', form.title.trim());
@@ -132,6 +139,7 @@ export function AdminStories() {
     fd.append('isFeatured', String(form.isFeatured));
     if (form.releaseDate) fd.append('releaseDate', form.releaseDate);
     if (thumbFile) fd.append('thumbnail', thumbFile);
+    else if (thumbUrlInput.trim()) fd.append('thumbnailUrl', thumbUrlInput.trim());
 
     setSaving(true);
     setUploadProgress(thumbFile ? 0 : null);
@@ -154,7 +162,7 @@ export function AdminStories() {
         const storyRes = await api.post('/admin/stories', fd, config);
         const createdStory = storyRes.data?.data;
 
-        if (videoFile && createdStory?.id) {
+        if ((videoFile || videoUrlInput.trim()) && createdStory?.id) {
           const epFd = new FormData();
           epFd.append('storyId', String(createdStory.id));
           epFd.append('episodeNumber', '1');
@@ -167,19 +175,20 @@ export function AdminStories() {
           epFd.append('description', form.description.trim());
           epFd.append('durationSeconds', String(Math.max(0, Number(videoDuration) || 0)));
           epFd.append('status', form.status);
-          epFd.append('video', videoFile);
+          if (videoFile) epFd.append('video', videoFile);
+          else if (videoUrlInput.trim()) epFd.append('videoUrl', videoUrlInput.trim());
 
-          setVideoUploadProgress(0);
+          setVideoUploadProgress(videoFile ? 0 : null);
           await api.post('/admin/episodes', epFd, {
             timeout: 0,
             headers: { 'Content-Type': 'multipart/form-data' },
             onUploadProgress: (evt) => {
-              if (evt.total) {
+              if (evt.total && videoFile) {
                 setVideoUploadProgress(Math.round((evt.loaded / evt.total) * 100));
               }
             },
           });
-          toast.success('Story and video uploaded successfully!');
+          toast.success('Story and video saved successfully!');
         } else {
           toast.success('Story created successfully.');
         }
@@ -522,29 +531,50 @@ export function AdminStories() {
             type="image"
             label="Story Thumbnail (Cover Image)"
             file={thumbFile}
-            existingUrl={editingStory?.thumbnail_url || ''}
+            existingUrl={editingStory?.thumbnail_url || thumbUrlInput}
             uploadProgress={uploadProgress}
             onFileSelect={setThumbFile}
             onClear={() => setThumbFile(null)}
           />
+          {!thumbFile && (
+            <input
+              type="url"
+              value={thumbUrlInput}
+              onChange={(e) => setThumbUrlInput(e.target.value)}
+              placeholder="Or paste external image URL (https://...)"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+            />
+          )}
 
           {!editingStory && (
-            <DropzoneUpload
-              type="video"
-              label={
-                form.storyType === 'movie'
-                  ? 'Movie Video (Optional — uploads directly)'
-                  : 'Episode 1 Video (Optional — or upload later in Episodes)'
-              }
-              file={videoFile}
-              uploadProgress={videoUploadProgress}
-              onFileSelect={setVideoFile}
-              onClear={() => {
-                setVideoFile(null);
-                setVideoDuration(0);
-              }}
-              onDurationDetected={setVideoDuration}
-            />
+            <>
+              <DropzoneUpload
+                type="video"
+                label={
+                  form.storyType === 'movie'
+                    ? 'Movie Video (Optional — uploads directly)'
+                    : 'Episode 1 Video (Optional — or upload later in Episodes)'
+                }
+                file={videoFile}
+                existingUrl={videoUrlInput}
+                uploadProgress={videoUploadProgress}
+                onFileSelect={setVideoFile}
+                onClear={() => {
+                  setVideoFile(null);
+                  setVideoDuration(0);
+                }}
+                onDurationDetected={setVideoDuration}
+              />
+              {!videoFile && (
+                <input
+                  type="url"
+                  value={videoUrlInput}
+                  onChange={(e) => setVideoUrlInput(e.target.value)}
+                  placeholder="Or paste direct video URL (https://.../movie.mp4)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              )}
+            </>
           )}
 
           <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">

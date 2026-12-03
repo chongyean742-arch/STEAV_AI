@@ -1,46 +1,35 @@
-# STEAV_AI — Public Hosting & Free GitHub Deployment Guide
+# STEAV_AI — 100% Free Hosting Guide (No Credit Card / No PayPal Required)
 
-## Important Note About "GitHub Free Hosting"
-- **GitHub Pages alone** can only host static HTML/CSS/JS websites; it **cannot** run Node.js, MySQL, or store large MP4 video uploads (GitHub blocks files over 100 MB).
-- To host **STEAV_AI** **100% FREE ($0/month)** from your GitHub repository so viewers can watch **24/7 even when your computer is turned off**, connect **GitHub** to free cloud tiers:
-  1. **GitHub** — stores your source code (`render.yaml` + `Dockerfile` included).
-  2. **Render.com (Free Web Service)** — builds from GitHub and runs the Website + API 24/7.
-  3. **Aiven.io or TiDB Cloud (Free MySQL)** — free managed MySQL database (`DB_SSL=true`).
-  4. **Cloudflare R2 (Free 10 GB storage + unlimited free bandwidth)** — stores your uploaded thumbnails & MP4 videos permanently so free Render restarts never erase your movies.
+## Recommended $0 / No-Card Stack
+1. **GitHub** — Hosts your source code (`chongyean742-arch/STEAV_AI`).
+2. **TiDB Cloud Serverless** (`https://tidbcloud.com`) — Free 5 GB MySQL database (**no credit card required**).
+3. **Render Free Web Service** (`https://render.com`) — Builds from GitHub via `render.yaml` + `Dockerfile` (**no credit card required**).
+4. **Media Storage (2 Card-Free Options):**
+   - **Option 1 (Default `STORAGE_DRIVER=local` + External Video/Image URLs):**
+     Upload your MP4 videos (up to 2 GB each!) to **GitHub Releases** (on a public repo) or **Internet Archive (`archive.org`)** / any direct `.mp4` link and paste the URL right into **Admin → Add Story / Upload Episode**. Because the URLs are saved in TiDB Cloud MySQL, your movies never disappear even when Render Free restarts!
+   - **Option 2 (File Upload directly in Admin):**
+     Direct file upload in Admin also works with `STORAGE_DRIVER=local` while the Render container is awake (note: Render Free local disk resets on sleep/redeploy unless you paste external URLs or configure `STORAGE_DRIVER=s3` with an S3/R2/B2 bucket later).
 
 ---
 
-## Step-by-Step: Free 24/7 GitHub + Render + MySQL + Cloudflare R2
+## Step-by-Step Setup
 
-### Step 1: Push Code to GitHub
-```powershell
-cd c:\Movie
-git init
-git add .
-git commit -m "STEAV_AI ready for free cloud hosting"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/steav-ai.git
-git push -u origin main
-```
+### Step 1: Create TiDB Cloud Free MySQL
+1. Sign up at **https://tidbcloud.com** → click **Create Resource** → choose **Starter / Serverless ($0)**.
+2. Choose **Singapore (`ap-southeast-1`)** → click **Create**.
+3. Click **Connect** → **Generate Password** and save:
+   - `DB_HOST` (e.g. `gateway01.ap-southeast-1.prod.aws.tidbcloud.com`)
+   - `DB_PORT` = `4000`
+   - `DB_USER` (e.g. `xxxx.root`)
+   - `DB_PASSWORD`
+   - `DB_NAME` = `test` (or create `story_hub`)
 
-### Step 2: Create Free Managed MySQL Database
-- Sign up free at **https://aiven.io** (Free MySQL plan) or **https://tidbcloud.com** (Free Serverless MySQL).
-- Copy your **Host**, **Port**, **User**, **Password**, and **Database name**.
-
-### Step 3: Create Free Video & Thumbnail Bucket (Cloudflare R2)
-- Sign up free at **https://dash.cloudflare.com** → **R2 Object Storage** → **Create Bucket** (e.g. `steav-ai-media`).
-- Enable **Public Development URL** (`https://pub-xxxx.r2.dev`) in bucket **Settings**.
-- Go to **Manage R2 API Tokens → Create API Token** (`Object Read & Write`) and copy:
-  - `S3_ENDPOINT`: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
-  - `S3_ACCESS_KEY_ID`
-  - `S3_SECRET_ACCESS_KEY`
-  - `S3_PUBLIC_BASE_URL`: `https://pub-xxxx.r2.dev`
-
-### Step 4: Deploy Free on Render from GitHub
-1. Sign up free at **https://render.com** with your GitHub account.
-2. Click **New → Blueprint** (or **New → Web Service**), select your `steav-ai` GitHub repo (Render reads `render.yaml` and `Dockerfile` automatically).
-3. Fill in the MySQL (`DB_*`), Cloudflare R2 (`S3_*`), and `ADMIN_PASSWORD` environment variables.
-4. Deploy! On first startup, `STEAV_AI` automatically creates all MySQL tables and sample data, and serves your public `https://....onrender.com` URL **24/7 even when your PC is off**.
+### Step 2: Deploy Free on Render from GitHub
+1. Sign in at **https://render.com** using your **GitHub** account.
+2. Click **New + → Blueprint** and select **`chongyean742-arch/STEAV_AI`**.
+3. Fill in `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `ADMIN_PASSWORD`.
+4. Click **Apply** and wait ~3–5 minutes for Docker build & startup.
+5. Open your generated `https://....onrender.com` URL!
 
 ---
 
@@ -50,7 +39,7 @@ npm run start:public
 ngrok http 5000
 ```
 
-## Alternative: 24/7 Paid VPS with Docker ($4–$6/month, All-in-One)
+## Alternative: 24/7 VPS with Docker
 ```bash
 docker compose up -d --build
 ```

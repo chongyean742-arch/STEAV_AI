@@ -223,9 +223,10 @@ function createStorageProvider() {
   if (env.storage.driver === 's3') {
     const { bucket, accessKeyId, secretAccessKey, publicBaseUrl } = env.storage.s3;
     if (!bucket || !accessKeyId || !secretAccessKey || !publicBaseUrl) {
-      throw new Error(
-        'STORAGE_DRIVER=s3 requires S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, and S3_PUBLIC_BASE_URL.'
+      console.warn(
+        '[Storage] STORAGE_DRIVER=s3 is missing S3 credentials; falling back to LocalStorageProvider.'
       );
+      return new LocalStorageProvider(env.storage.uploadDir);
     }
     return new S3StorageProvider(env.storage.uploadDir, env.storage.s3);
   }
