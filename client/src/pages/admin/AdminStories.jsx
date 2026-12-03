@@ -4,6 +4,7 @@ import { Plus, Search, Pencil, Trash2, Star, Eye, EyeOff } from 'lucide-react';
 import { api, getErrorMessage, resolveMediaUrl } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { formatDate, formatViews } from '../../utils/format';
+import { extractYouTubeId, getYouTubeThumbnailUrl } from '../../utils/youtube';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DropzoneUpload } from '../../components/upload/DropzoneUpload';
@@ -566,13 +567,28 @@ export function AdminStories() {
                 onDurationDetected={setVideoDuration}
               />
               {!videoFile && (
-                <input
-                  type="url"
-                  value={videoUrlInput}
-                  onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="Or paste direct video URL (https://.../movie.mp4)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
+                <div className="space-y-1.5">
+                  <input
+                    type="url"
+                    value={videoUrlInput}
+                    onChange={(e) => setVideoUrlInput(e.target.value)}
+                    placeholder="Or paste YouTube link or direct MP4 URL (https://...)"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  {extractYouTubeId(videoUrlInput) && !thumbFile && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setThumbUrlInput(
+                          getYouTubeThumbnailUrl(extractYouTubeId(videoUrlInput))
+                        )
+                      }
+                      className="text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      + Use YouTube thumbnail automatically
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}

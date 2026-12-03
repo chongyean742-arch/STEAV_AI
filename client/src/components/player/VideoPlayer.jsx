@@ -14,8 +14,85 @@ import {
   LogIn,
 } from 'lucide-react';
 import { formatDuration } from '../../utils/format';
+import { extractYouTubeId } from '../../utils/youtube';
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
+
+let ytApiPromise = null;
+function loadYouTubeIframeApi() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise((resolve) => {
+    const prevCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      prevCallback?.();
+      resolve(window.YT);
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    document.head.appendChild(tag);
+  });
+
+  return ytApiPromise;
+}
+
+function PreviewLockOverlay({
+  previewLimitSeconds,
+  onRequireLogin,
+  onRequireRegister,
+  onReplayPreview,
+}) {
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+          <Lock className="h-6 w-6" />
+        </div>
+        <span className="inline-block rounded-full bg-blue-50 px-3 py-0.5 text-xs font-semibold text-blue-600">
+          {formatDuration(previewLimitSeconds)} Free Preview Ended
+        </span>
+        <h3 className="mt-2 font-display text-lg font-bold text-slate-900 sm:text-xl">
+          Sign in to watch the full video
+        </h3>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+          Guests can watch up to {previewLimitSeconds} seconds free. Sign in or create a free account to watch the full video.
+        </p>
+        <p className="mt-1 text-xs font-medium text-blue-600">
+          សូមចូលគណនី (Login) ដើម្បីទស្សនាវីដេអូពេញលេញ។
+        </p>
+
+        <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={onRequireLogin}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition"
+          >
+            <LogIn className="h-4 w-4" />
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={onRequireRegister}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
+          >
+            Create Account
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onReplayPreview}
+          className="mt-3 text-xs font-medium text-slate-500 underline hover:text-blue-600"
+        >
+          Replay first {previewLimitSeconds} seconds
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function VideoPlayer({
   src,
@@ -30,8 +107,12 @@ export function VideoPlayer({
   onFirstPlay,
   onProgressUpdate,
 }) {
+  const youtubeId = extractYouTubeId(src);
+
   const containerRef = useRef(null);
   const videoRef = useRef(null);
+  const ytMountRef = useRef(null);
+  const ytPlayerRef = useRef(null);
   const progressBarRef = useRef(null);
   const hideTimerRef = useRef(null);
   const hasPlayedRef = useRef(false);
@@ -66,6 +147,109 @@ export function VideoPlayer({
     setPreviewLocked(false);
     setControlsVisible(true);
   }, [src, previewLimitSeconds]);
+
+  // YouTube Player Lifecycle (when src is a YouTube URL)
+  useEffect(() => {
+    if (!youtubeId) return;
+
+    let destroyed = false;
+    let pollTimer = null;
+
+    const startTime =
+      previewLimitSeconds && initialTime >= previewLimitSeconds
+        ? Math.floor(previewLimitSeconds)
+        : Math.max(0, Math.floor(initialTime || 0));
+
+    if (previewLimitSeconds && initialTime >= previewLimitSeconds) {
+      setPreviewLocked(true);
+    }
+
+    loadYouTubeIframeApi().then((YT) => {
+      if (destroyed || !ytMountRef.current) return;
+
+      ytMountRef.current.innerHTML = '';
+      const targetDiv = document.createElement('div');
+      targetDiv.className = 'h-full w-full';
+      ytMountRef.current.appendChild(targetDiv);
+
+      const player = new YT.Player(targetDiv, {
+        videoId: youtubeId,
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          start: startTime,
+        },
+        events: {
+          onStateChange: (event) => {
+            if (destroyed) return;
+            const state = event.data;
+
+            if (state === YT.PlayerState.PLAYING) {
+              setEnded(false);
+              if (!hasPlayedRef.current) {
+                hasPlayedRef.current = true;
+                onFirstPlay?.();
+              }
+              clearInterval(pollTimer);
+              pollTimer = setInterval(() => {
+                if (destroyed || !ytPlayerRef.current?.getCurrentTime) return;
+                const cur = ytPlayerRef.current.getCurrentTime() || 0;
+                const dur = ytPlayerRef.current.getDuration() || 0;
+
+                if (previewLimitSeconds && cur >= previewLimitSeconds) {
+                  ytPlayerRef.current.pauseVideo?.();
+                  ytPlayerRef.current.seekTo?.(previewLimitSeconds, true);
+                  setPreviewLocked(true);
+                  clearInterval(pollTimer);
+                  if (dur > 0) {
+                    onProgressUpdate?.(Math.floor(previewLimitSeconds), Math.floor(dur), false);
+                  }
+                  return;
+                }
+
+                const floored = Math.floor(cur);
+                if (dur > 0 && Math.abs(floored - lastSavedSecRef.current) >= 4) {
+                  lastSavedSecRef.current = floored;
+                  onProgressUpdate?.(floored, Math.floor(dur), false);
+                }
+              }, 400);
+            } else if (state === YT.PlayerState.PAUSED) {
+              clearInterval(pollTimer);
+              const cur = Math.floor(ytPlayerRef.current?.getCurrentTime?.() || 0);
+              const dur = Math.floor(ytPlayerRef.current?.getDuration?.() || 0);
+              if (dur > 0) {
+                lastSavedSecRef.current = cur;
+                onProgressUpdate?.(cur, dur, false);
+              }
+            } else if (state === YT.PlayerState.ENDED) {
+              clearInterval(pollTimer);
+              setEnded(true);
+              const dur = Math.floor(ytPlayerRef.current?.getDuration?.() || 0);
+              if (dur > 0) {
+                onProgressUpdate?.(dur, dur, true);
+              }
+            }
+          },
+        },
+      });
+
+      ytPlayerRef.current = player;
+    });
+
+    return () => {
+      destroyed = true;
+      clearInterval(pollTimer);
+      try {
+        ytPlayerRef.current?.destroy?.();
+      } catch {
+        // Ignore cleanup errors
+      }
+      ytPlayerRef.current = null;
+    };
+  }, [youtubeId, initialTime, previewLimitSeconds, onFirstPlay, onProgressUpdate]);
 
   const scheduleHideControls = useCallback(() => {
     clearTimeout(hideTimerRef.current);
@@ -111,6 +295,7 @@ export function VideoPlayer({
   );
 
   const togglePlay = useCallback(() => {
+    if (youtubeId) return;
     const video = videoRef.current;
     if (!video) return;
     if (previewLocked) return;
@@ -123,10 +308,11 @@ export function VideoPlayer({
     } else {
       video.pause();
     }
-  }, [previewLocked, previewLimitSeconds, lockPreviewAtLimit]);
+  }, [youtubeId, previewLocked, previewLimitSeconds, lockPreviewAtLimit]);
 
   const skipSeconds = useCallback(
     (delta) => {
+      if (youtubeId) return;
       const video = videoRef.current;
       if (!video || previewLocked) return;
       const rawNext = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));
@@ -139,16 +325,17 @@ export function VideoPlayer({
       setCurrentTime(rawNext);
       scheduleHideControls();
     },
-    [previewLocked, previewLimitSeconds, lockPreviewAtLimit, scheduleHideControls]
+    [youtubeId, previewLocked, previewLimitSeconds, lockPreviewAtLimit, scheduleHideControls]
   );
 
   const toggleMute = useCallback(() => {
+    if (youtubeId) return;
     const video = videoRef.current;
     if (!video) return;
     const nextMuted = !muted;
     video.muted = nextMuted;
     setMuted(nextMuted);
-  }, [muted]);
+  }, [youtubeId, muted]);
 
   const handleVolumeChange = (e) => {
     const val = Number(e.target.value);
@@ -178,6 +365,7 @@ export function VideoPlayer({
   }, []);
 
   useEffect(() => {
+    if (youtubeId) return;
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -201,7 +389,7 @@ export function VideoPlayer({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, skipSeconds, toggleMute, toggleFullscreen]);
+  }, [youtubeId, togglePlay, skipSeconds, toggleMute, toggleFullscreen]);
 
   const emitProgress = useCallback(
     (force = false, completedFlag = false) => {
@@ -308,6 +496,13 @@ export function VideoPlayer({
   };
 
   const handleReplayPreview = () => {
+    if (youtubeId) {
+      setPreviewLocked(false);
+      setEnded(false);
+      ytPlayerRef.current?.seekTo?.(0, true);
+      ytPlayerRef.current?.playVideo?.();
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
     setPreviewLocked(false);
@@ -340,6 +535,62 @@ export function VideoPlayer({
       ? Math.min(100, (previewLimitSeconds / duration) * 100)
       : null;
 
+  if (youtubeId) {
+    return (
+      <div
+        ref={containerRef}
+        className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-xl"
+      >
+        <div ref={ytMountRef} className="h-full w-full" />
+
+        {previewLimitSeconds && !previewLocked && (
+          <div className="pointer-events-none absolute right-3 top-3 z-10 rounded-full border border-blue-400/40 bg-blue-600/90 px-3 py-1 text-[11px] font-semibold text-white shadow backdrop-blur-sm">
+            Preview · {formatDuration(previewLimitSeconds)} max
+          </div>
+        )}
+
+        {previewLocked && (
+          <PreviewLockOverlay
+            previewLimitSeconds={previewLimitSeconds}
+            onRequireLogin={onRequireLogin}
+            onRequireRegister={onRequireRegister}
+            onReplayPreview={handleReplayPreview}
+          />
+        )}
+
+        {ended && nextEpisode && !previewLocked && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-center shadow-2xl">
+              <span className="text-xs font-semibold uppercase tracking-wider text-blue-600">
+                Up Next
+              </span>
+              <p className="text-base font-semibold text-slate-900">
+                Episode {nextEpisode.episode_number}: {nextEpisode.title}
+              </p>
+              <div className="mt-1 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleReplayPreview}
+                  className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 transition"
+                >
+                  Replay
+                </button>
+                <button
+                  type="button"
+                  onClick={onNextEpisode}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition"
+                >
+                  <SkipForward className="h-4 w-4" />
+                  Play Next Episode
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -365,63 +616,21 @@ export function VideoPlayer({
         className="h-full w-full cursor-pointer object-contain bg-black"
       />
 
-      {/* Buffering Spinner */}
       {isBuffering && !previewLocked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
           <div className="h-12 w-12 animate-spin rounded-full border-3 border-blue-400/30 border-t-blue-500" />
         </div>
       )}
 
-      {/* Guest Preview Lock Overlay */}
       {previewLocked && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-              <Lock className="h-6 w-6" />
-            </div>
-            <span className="inline-block rounded-full bg-blue-50 px-3 py-0.5 text-xs font-semibold text-blue-600">
-              {formatDuration(previewLimitSeconds)} Free Preview Ended
-            </span>
-            <h3 className="mt-2 font-display text-lg font-bold text-slate-900 sm:text-xl">
-              Sign in to watch the full video
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
-              Guests can watch up to {previewLimitSeconds} seconds free. Sign in or create a free account to watch the full video.
-            </p>
-            <p className="mt-1 text-xs font-medium text-blue-600">
-              សូមចូលគណនី (Login) ដើម្បីទស្សនាវីដេអូពេញលេញ។
-            </p>
-
-            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-              <button
-                type="button"
-                onClick={onRequireLogin}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition"
-              >
-                <LogIn className="h-4 w-4" />
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={onRequireRegister}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
-              >
-                Create Account
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleReplayPreview}
-              className="mt-3 text-xs font-medium text-slate-500 underline hover:text-blue-600"
-            >
-              Replay first {previewLimitSeconds} seconds
-            </button>
-          </div>
-        </div>
+        <PreviewLockOverlay
+          previewLimitSeconds={previewLimitSeconds}
+          onRequireLogin={onRequireLogin}
+          onRequireRegister={onRequireRegister}
+          onReplayPreview={handleReplayPreview}
+        />
       )}
 
-      {/* Center Play Overlay when Paused / Ended */}
       {!playing && !isBuffering && !previewLocked && (
         <div
           onClick={togglePlay}
@@ -488,7 +697,6 @@ export function VideoPlayer({
           controlsVisible && !previewLocked ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
-        {/* Scrubbable Progress Bar */}
         <div
           ref={progressBarRef}
           onClick={handleSeekClick}
@@ -533,7 +741,6 @@ export function VideoPlayer({
           />
         </div>
 
-        {/* Control Buttons Row */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-3">
             <button
@@ -565,7 +772,6 @@ export function VideoPlayer({
               <RotateCw className="h-4 w-4" />
             </button>
 
-            {/* Volume */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -609,7 +815,6 @@ export function VideoPlayer({
               </button>
             )}
 
-            {/* Playback Speed */}
             <div className="relative">
               <button
                 type="button"

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { UploadCloud, Image as ImageIcon, Film, Trash2, RefreshCw, AlertCircle } from 'lucide-react';
 import { formatFileSize } from '../../utils/format';
 import { resolveMediaUrl } from '../../services/api';
+import { extractYouTubeId } from '../../utils/youtube';
 
 export function DropzoneUpload({
   type = 'image', // 'image' | 'video'
@@ -137,6 +138,14 @@ export function DropzoneUpload({
           <div className="relative aspect-video max-h-56 w-full overflow-hidden bg-slate-950">
             {type === 'image' ? (
               <img src={previewUrl} alt="Thumbnail preview" className="h-full w-full object-cover" />
+            ) : extractYouTubeId(previewUrl) ? (
+              <iframe
+                src={`https://www.youtube.com/embed/${extractYouTubeId(previewUrl)}`}
+                title="YouTube video preview"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+              />
             ) : (
               <video src={previewUrl} controls preload="metadata" className="h-full w-full" />
             )}
@@ -149,10 +158,18 @@ export function DropzoneUpload({
               </div>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">
-                  {file ? file.name : 'Current uploaded file'}
+                  {file
+                    ? file.name
+                    : extractYouTubeId(previewUrl)
+                    ? 'YouTube Video Link'
+                    : 'Current media'}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {file ? formatFileSize(file.size) : 'Stored on server'}
+                  {file
+                    ? formatFileSize(file.size)
+                    : extractYouTubeId(previewUrl)
+                    ? previewUrl
+                    : 'External or server URL'}
                 </p>
               </div>
             </div>
