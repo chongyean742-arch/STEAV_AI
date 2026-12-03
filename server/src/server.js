@@ -7,8 +7,8 @@ import { createApp } from './app.js';
 async function startServer() {
   try {
     await storage.ensureDirectories();
-    await testDatabaseConnection();
     await ensureSchemaInitialized();
+    await testDatabaseConnection();
     const app = createApp();
 
     const server = app.listen(env.port, () => {
