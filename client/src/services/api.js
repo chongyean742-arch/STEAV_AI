@@ -27,11 +27,17 @@ export function getErrorMessage(err, fallback = 'Something went wrong. Please tr
   );
 }
 
+const RELEASE_URL_PREFIX = 'https://github.com/chongyean742-arch/STEAV_AI/releases/download/';
+
 export function resolveMediaUrl(url) {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:')) {
-    return url;
-  }
+  if (!url || typeof url !== 'string') return '';
+  const cleanUrl = url.trim();
   const backendOrigin = import.meta.env.VITE_MEDIA_ORIGIN || '';
-  return `${backendOrigin}${url}`;
+  if (cleanUrl.startsWith(RELEASE_URL_PREFIX)) {
+    return `${backendOrigin}/api/media/stream?url=${encodeURIComponent(cleanUrl)}`;
+  }
+  if (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://') || cleanUrl.startsWith('blob:')) {
+    return cleanUrl;
+  }
+  return `${backendOrigin}${cleanUrl}`;
 }

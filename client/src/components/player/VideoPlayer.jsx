@@ -613,6 +613,11 @@ export function VideoPlayer({
         onEnded={handleEnded}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
+        onPlaying={() => setIsBuffering(false)}
+        onError={() => {
+          setIsBuffering(false);
+          setPlaying(false);
+        }}
         className="h-full w-full cursor-pointer object-contain bg-black"
       />
 
